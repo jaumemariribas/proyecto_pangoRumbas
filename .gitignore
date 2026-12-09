@@ -1,0 +1,10 @@
+.DS_Store
+*.tar.gz
+# Salidas de compilación y ejecución del simulador
+simulador/dist/roomba
+a.out
+*.dSYM/
+log.csv
+stats.csv
+map.pgm
+.vscode/
