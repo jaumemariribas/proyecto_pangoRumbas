@@ -33,7 +33,7 @@ make
 
 ## Grupo
 
-- _(nombres de los 4 integrantes)_
+- Hector Llorca Bertomeu
 
 ## Declaración de uso de IA
 
