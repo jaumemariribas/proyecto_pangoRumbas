@@ -1,7 +1,7 @@
 .DS_Store
 *.tar.gz
 # Salidas de compilación y ejecución del simulador
-simulador/dist/roomba
+/roomba
 a.out
 *.dSYM/
 log.csv
