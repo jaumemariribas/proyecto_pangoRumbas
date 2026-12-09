@@ -34,3 +34,6 @@ make
 ## Grupo
 
 - Hector Llorca Bertomeu
+- Adrian Fernandez Perez
+- Daniel Nuñez Fernando
+- Jaume Mari Ribas
