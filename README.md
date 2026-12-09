@@ -35,5 +35,5 @@ make
 
 - Hector Llorca Bertomeu
 - Adrian Fernandez Perez
-- Daniel Nuñez Fernando
+- Daniel Nuñez Ferrando
 - Jaume Mari Ribas
