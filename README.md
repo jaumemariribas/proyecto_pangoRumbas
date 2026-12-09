@@ -34,7 +34,3 @@ make
 ## Grupo
 
 - Hector Llorca Bertomeu
-
-## Declaración de uso de IA
-
-_(Pendiente: indicar qué herramientas de IA se han usado y para qué, también en la cabecera de `main.c`.)_
