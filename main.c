@@ -3,7 +3,7 @@
  * @brief Proyecto Roomba - Entrega 1: limpiar en un entorno sin obstáculos
  * @author Hector Llorca Bertomeu
  * @author Adrian Fernandez Perez
- * @author Daniel Nuñez Fernando
+ * @author Daniel Nuñez Ferrando
  * @author Jaume Mari Ribas
  * @date 9/12/2026
  *
