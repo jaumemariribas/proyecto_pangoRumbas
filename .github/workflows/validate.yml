@@ -1,0 +1,132 @@
+name: Validar robot
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# Si se sube otro commit mientras se valida el anterior, se cancela el anterior
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash   # bash con -e y pipefail: cualquier comando que falle hace fallar el paso
+
+jobs:
+  validate:
+    name: Compilar, probar y puntuar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Compilar
+        run: |
+          chmod +x tools/*
+          make 2>&1 | tee compile.log
+          if grep -q "warning:" compile.log; then
+            grep "warning:" compile.log | while read -r linea; do
+              echo "::warning title=Warning de compilación::$linea"
+            done
+          fi
+
+      - name: Ejecutar en cada mapa
+        run: |
+          rm -f stats.csv
+          fallos=0
+          {
+            echo "## Ejecución por mapa"
+            echo ""
+            echo "| Mapa | Resultado |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          for mapa in maps/*.pgm; do
+            nombre=$(basename "$mapa")
+            set +e
+            timeout -k 5 30 ./roomba "$mapa" > /dev/null 2>&1
+            codigo=$?
+            set -e
+            case $codigo in
+              0)
+                resultado="✅ OK" ;;
+              124|137)
+                resultado="❌ No termina (más de 30 s, posible bucle infinito)"
+                echo "::error title=$nombre::El robot no termina en 30 s (posible bucle infinito)"
+                fallos=$((fallos + 1)) ;;
+              *)
+                resultado="❌ Error al ejecutar (código $codigo)"
+                echo "::error title=$nombre::El programa ha terminado con error (código $codigo)"
+                fallos=$((fallos + 1)) ;;
+            esac
+            echo "$nombre: $resultado"
+            echo "| $nombre | $resultado |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          if [ "$fallos" -gt 0 ]; then
+            echo "Han fallado $fallos mapa(s)"
+            exit 1
+          fi
+
+      - name: Puntuación (myscore)
+        if: ${{ !cancelled() }}
+        run: |
+          if [ ! -s stats.csv ]; then
+            echo "::error::No se ha generado stats.csv, no se puede puntuar"
+            exit 1
+          fi
+          cp stats.csv stats_mapas.csv
+          ./tools/myscore --config tools/scoring.conf stats_mapas.csv | sed 's/\x1b\[[0-9;]*m//g' | tee score.txt
+          {
+            echo "## Puntuación (todos los mapas)"
+            echo ""
+            echo '```'
+            sed -n '/Total Score/,/Consistency/p' score.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validador oficial
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          # stdbuf evita líneas duplicadas en la salida; timeout evita que se quede colgado
+          timeout -k 10 300 stdbuf -oL -eL ./tools/validate --maps --timeout 30 > validate.log 2>&1
+          codigo=$?
+          set -e
+          # El validador no mata los procesos que se cuelgan: los matamos aquí
+          pkill -9 -f roomba_test || true
+
+          sed -i 's/\x1b\[[0-9;]*m//g' validate.log
+          cat validate.log
+
+          if [ "$codigo" -eq 124 ] || [ "$codigo" -eq 137 ]; then
+            echo "::error title=Validador oficial::El validador no ha terminado en 5 minutos"
+            exit 1
+          fi
+
+          { grep '^\[FAIL\]' validate.log || true; } | while read -r linea; do
+            echo "::error title=Validador oficial::${linea#\[FAIL\] }"
+          done
+
+          # El validador sale con código 0 aunque fallen pruebas: comprobamos el texto
+          if grep -q "Validation PASSED" validate.log; then
+            echo "## Validador oficial: ✅ PASSED" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Validador oficial: ❌ FAILED" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Guardar resultados
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: resultados
+          path: |
+            compile.log
+            stats_mapas.csv
+            score.txt
+            validate.log
+          if-no-files-found: ignore

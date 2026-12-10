@@ -39,7 +39,7 @@ void comportamiento() {
     }
 
     if (fase == 5) {
-        return;
+        fase = 0;
     }
 
     if (fase == 0) {
