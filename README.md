@@ -1,6 +1,6 @@
 # proyecto_pangoRumbas
 
-Proyecto final de **Introducción a la Programación (IPR)**, GIIR · ETSINF · UPV, curso 2026-27.
+Proyecto final de **Introducción a la Programación (IPR)**, GIIR · ETSINF · UPV, curso 2026-27. 
 
 Robot limpiador (Roomba) que recorre una estancia con obstáculos limpiando la suciedad que encuentra, programado en C sobre el simulador de la asignatura.
 
@@ -35,5 +35,5 @@ make
 
 - Hector Llorca Bertomeu
 - Adrian Fernandez Perez
-- Daniel Nuñez Ferrando
+- Dani el pangolin
 - Jaume Mari Ribas
