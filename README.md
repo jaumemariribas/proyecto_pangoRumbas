@@ -35,5 +35,5 @@ make
 
 - Hector Llorca Bertomeu
 - Adrian Fernandez Perez
-- Dani el pangolin
+- Daniel Núñez Ferrando
 - Jaume Mari Ribas
