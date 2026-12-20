@@ -36,7 +36,22 @@ void init() {
 
 
 void comportamiento(){
-    izquierdaDerecha();
+    if (rmb_ifr() > 0) { //Si la casilla esta sucia, limpia
+        rmb_clean();
+        return;
+    }
+
+    if((base_x==rmb_state().x && base_y==rmb_state().y) && rmb_battery()<1000) {
+        int returnLoad = rmb_load();
+        return;
+    }
+ 
+    if (rmb_bumper()) {
+        rmb_turn(-M_PI / 2);  // Girar 90 grados a la izquierda
+    } else {
+
+        rmb_forward(); //Si no hay obstaculos, avanza
+    }
 }
 
 
