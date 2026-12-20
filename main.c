@@ -37,7 +37,7 @@ void comportamiento() { //Solo una accion por ciclo
     }
 
     if((base_x==rmb_state().x && base_y==rmb_state().y) && rmb_battery()<1000) {
-        int qtefollen = rmb_load();
+        int returnLoad = rmb_load();
         return;
     }
  
