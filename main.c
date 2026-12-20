@@ -18,7 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include "main.h"
+
 
 int base_x, base_y;
 int fase = 0;
@@ -45,7 +45,7 @@ void comportamiento(){ // Solo una acción por ciclo
         return;
     }
 
-    if (base_x==rmb_state().x && base_y==rmb_state().y) && rmb_battery()<1000) {  // En la base: cargar
+    if ((base_x==rmb_state().x && base_y==rmb_state().y) && rmb_battery()<1000) {  // En la base: cargar
         rmb_load();
         return;
     }
