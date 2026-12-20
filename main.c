@@ -19,96 +19,225 @@
 #include <stdlib.h>
 #include <time.h>
 
+#define margen_seguridad  40   /* Colchón para no quedarse a 0 */
 
 int base_x, base_y;
-int fase = 0;
-int dir = 0;
+int fase = 0;              /* Fase del barrido */
+float giro = -M_PI / 2;    /* Sentido del próximo giro al cambiar de fila */
+int volviendo = 0;         /* 1 mientras va a la base o está recargando */
+int rodeando = 0;
+int pasos_esquiva = 0;     /* Pasos que quedan para rodear un obstáculo */
+int pasos_rodeo = 0;
+
+/* ======================= BATERÍA ======================= */
+
+/* Lleva un ángulo al rango [-π, π] para girar por el lado más corto */
+float normalizar_angulo(float angulo) {
+    while (angulo > M_PI)  { angulo -= 2 * M_PI; }
+    while (angulo < -M_PI) { angulo += 2 * M_PI; }
+    return angulo;
+}
 
 
+/* Avanza hacia la base en horizontal/vertical; si choca, rodea unos pasos */
+void volver_a_base() {
+    if (pasos_esquiva > 0) {
+
+        if (rmb_bumper()) {
+            rmb_turn(M_PI / 2);
+        } else { 
+            rmb_forward(); 
+            pasos_esquiva--; 
+        }
+        return;
+    }
+
+    int dx = base_x - rmb_state().x;
+    int dy = base_y - rmb_state().y;
+
+    float objetivo;
+
+    if (abs(dx) >= abs(dy)) {      /* Más lejos en horizontal */
+        if (dx > 0) {
+            objetivo = 0;          /* Este (derecha) */
+        } else {
+            objetivo = M_PI;       /* Oeste (izquierda) */
+        }
+    } else {                       /* Más lejos en vertical */
+        if (dy > 0) {
+            objetivo = M_PI / 2;   /* Sur (abajo: la y crece hacia abajo) */
+        } else {
+            objetivo = -M_PI / 2;  /* Norte (arriba) */
+        }
+    }    
+    
+    
+    float dif = normalizar_angulo(objetivo - rmb_state().heading);
+    if (fabsf(dif) > 0.1f) {
+        rmb_turn(dif);
+        return;
+    }
+
+    rmb_forward();
+    if (rmb_bumper()) {
+        pasos_esquiva = 2;
+    }
+}
+
+/* Devuelve 1 si este ciclo lo usa la batería (volver o recargar), 0 si el robot puede limpiar */
+int gestionar_bateria() {
+
+    if (!volviendo) { // Mira si ya toca volver
+        int dist = abs(rmb_state().x - base_x) + abs(rmb_state().y - base_y);
+        if (rmb_state().battery > dist + margen_seguridad) { 
+            return 0;
+        }
+        volviendo = 1;
+        pasos_esquiva = 0;
+    }
+
+    if (rmb_at_base()) {
+
+        if (rmb_state().battery < 1000) { 
+            rmb_load(); 
+            return 1; 
+        }
+
+        volviendo = 0;  /* Cargado: vuelve a limpiar */
+        return 0;
+    }
+
+    volver_a_base();
+    return 1;
+}
+
+void rodear() {
+    if (pasos_rodeo > 0) {
+        if(pasos_rodeo == 7 || pasos_rodeo == 5 || pasos_rodeo == 4 || pasos_rodeo == 2) {
+            rmb_forward();
+            pasos_rodeo--;
+            return;
+        }
+
+        if(pasos_rodeo == 8 || pasos_rodeo == 1) {
+            rmb_turn(-M_PI / 2);
+            pasos_rodeo--;
+            return;
+        }
+
+        if(pasos_rodeo == 6 || pasos_rodeo == 3) {
+            rmb_turn(M_PI / 2);
+            pasos_rodeo--;
+            return;
+        }
+    }
+    rodeando = 0;
+    return;
+
+}
+
+int gestionar_rodeo() {
+    
+    if(!rodeando) {
+        if((rmb_state().x>1 && rmb_state().x<47) && rmb_bumper()) {
+            rodeando = 1;
+            pasos_rodeo = 8;
+        } else {
+            return 0;
+        }
+    }
+    rodear();
+    return 1;
+}
+
+/* ======================= SIMULACIÓN ======================= */
 
 void init() {
     rmb_awake(&base_x, &base_y);
     fase = 0;
-    dir = 0;
+    giro = -M_PI / 2;
+    volviendo = 0;
+    rodeando = 0;
+    pasos_rodeo = 0;
+    pasos_esquiva = 0;
 }
 
+void comportamiento() {  /* Exactamente una acción por ciclo */
 
+    if (gestionar_bateria()) {
+        return;
+    }   /* Volver a la base o recargar */
 
+    
 
-void comportamiento(){ // Solo una acción por ciclo
-
-    static int fase = 0;
-    static float giro = -M_PI / 2;
-
-    if (rmb_ifr() > 0) {                          // Casilla sucia: limpiar
+    if (rmb_ifr() > 0) {               /* Casilla sucia: limpiar */
         rmb_clean();
         return;
     }
 
-    if ((base_x==rmb_state().x && base_y==rmb_state().y) && rmb_battery()<1000) {  // En la base: cargar
-        rmb_load();
-        return;
-    }
-
     switch (fase) {
-
-    case 0:                     // Girar para ponerse paralelo al muro de la base
+    case 0:   /* Girar para ponerse paralelo al muro de la base */
         rmb_turn(-M_PI / 2);
         fase = 1;
         break;
 
-    case 1:                     // Ir hasta la esquina
+    case 1:   /* Ir hasta la esquina */
         rmb_forward();
         if (rmb_bumper()) fase = 2;
         break;
 
-    case 2:                     // Media vuelta para empezar a barrer
+    case 2:   /* Media vuelta para empezar a barrer */
         rmb_turn(M_PI);
         fase = 3;
         break;
 
-    case 3:                     // Avanzar recto hasta la pared
-        rmb_forward();
+    case 3:   /* Avanzar recto hasta la pared */
+        
+        if(!rodeando) {
+            rmb_forward();
+        }
+        
+
+        if (gestionar_rodeo()) {
+            return;
+        } else {
         if (rmb_bumper()) fase = 4;
+        }
         break;
 
-    case 4:                     // Girar hacia la siguiente fila
+    case 4:   /* Girar hacia la siguiente fila */
         rmb_turn(giro);
         fase = 5;
         break;
 
-    case 5:                     // Subir una casilla
+    case 5:   /* Bajar/subir una casilla */
         rmb_forward();
-        if (rmb_bumper()) fase = 7;   // No puede subir más: terminado
-        else              fase = 6;
+        fase = rmb_bumper() ? 7 : 6;   /* Si no puede, ha terminado */
         break;
 
-    case 6:                     // Girar hacia el otro lado
+    case 6:   /* Girar hacia el otro lado */
         rmb_turn(giro);
         giro = -giro;
         fase = 3;
         break;
 
-    default:                    // Fin: territorio barrido
-        rmb_clean();
+    default:  /* Terminado: "esperar" sin gastar batería (evita que se cuelgue) */
+        rmb_turn(M_PI);
         break;
     }
 }
-
 
 void end() {
     visualize();
 }
 
 int main(int argc, char *argv[]) {
-
-    if (argc > 1) {
-        load_map(argv[1]);
+    if (argc > 1 && load_map(argv[1]) != 0) {
+        printf("No se pudo cargar el mapa %s\n", argv[1]);
+        return 1;
     }
 
     configure(init, comportamiento, end, 2000);
-
     run();
-
     return 0;
 }
