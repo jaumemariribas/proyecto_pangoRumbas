@@ -90,6 +90,7 @@ void comportamiento(){ // Solo una acción por ciclo
         break;
 
     default:                    // Fin: territorio barrido
+        rmb_clean();
         break;
     }
 }
