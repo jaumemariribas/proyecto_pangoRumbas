@@ -23,7 +23,7 @@ int base_x, base_y;
 int fase = 0;
 int dir = 0;
 
-void comportamiento() { // Solo una acción por ciclo
+void izquierdaDerecha() { // Solo una acción por ciclo
 
     static int fase = 0;
     static float giro = -M_PI / 2;
@@ -87,7 +87,7 @@ void init() {
     dir = 0;
 }
 
-void comportamiento() { //Solo una accion por ciclo
+void rodearYRecargar() { //Solo una accion por ciclo
 
     if (rmb_ifr() > 0) { //Si la casilla esta sucia, limpia
         rmb_clean();
@@ -108,6 +108,10 @@ void comportamiento() { //Solo una accion por ciclo
 
     
 
+}
+
+void comportamiento(){
+    izquierdaDerecha();
 }
 
 
