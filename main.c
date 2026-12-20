@@ -23,6 +23,64 @@ int base_x, base_y;
 int fase = 0;
 int dir = 0;
 
+void comportamiento() { // Solo una acción por ciclo
+
+    static int fase = 0;
+    static float giro = -M_PI / 2;
+
+    if (rmb_ifr() > 0) {                          // Casilla sucia: limpiar
+        rmb_clean();
+        return;
+    }
+
+    if (rmb_at_base() && rmb_battery() < 1000) {  // En la base: cargar
+        rmb_load();
+        return;
+    }
+
+    switch (fase) {
+
+    case 0:                     // Girar para ponerse paralelo al muro de la base
+        rmb_turn(-M_PI / 2);
+        fase = 1;
+        break;
+
+    case 1:                     // Ir hasta la esquina
+        rmb_forward();
+        if (rmb_bumper()) fase = 2;
+        break;
+
+    case 2:                     // Media vuelta para empezar a barrer
+        rmb_turn(M_PI);
+        fase = 3;
+        break;
+
+    case 3:                     // Avanzar recto hasta la pared
+        rmb_forward();
+        if (rmb_bumper()) fase = 4;
+        break;
+
+    case 4:                     // Girar hacia la siguiente fila
+        rmb_turn(giro);
+        fase = 5;
+        break;
+
+    case 5:                     // Subir una casilla
+        rmb_forward();
+        if (rmb_bumper()) fase = 7;   // No puede subir más: terminado
+        else              fase = 6;
+        break;
+
+    case 6:                     // Girar hacia el otro lado
+        rmb_turn(giro);
+        giro = -giro;
+        fase = 3;
+        break;
+
+    default:                    // Fin: territorio barrido
+        break;
+    }
+}
 void init() {
     rmb_awake(&base_x, &base_y);
     fase = 0;
