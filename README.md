@@ -38,11 +38,16 @@ make
 - Daniel Núñez Ferrando
 - Jaume Mari Ribas
 
-## Comportamiento: red neuronal que aprende sola
+## Comportamiento: una neurona que aprende sola
 
-`main.c` ya no hace un barrido fijo (esa versión está en el historial de git, en la rama `main`). El robot elige en cada paso hacia cuál de las 4 direcciones moverse con una red neuronal pequeña (8 entradas → 12 neuronas ocultas → 1 salida) que aprende por refuerzo (**Q-learning**) mientras limpia:
+`main.c` ya no hace un barrido fijo (esa versión está en el historial de git, en la rama `main`). En cada paso el robot elige hacia cuál de las 4 direcciones moverse. Para cada dirección, una neurona calcula una nota:
 
-- **Recompensas:** +1 casilla nueva, −0.3 casilla repetida, −2 choque, −0.15 giro.
-- **Entradas de la red** (para cada dirección): obstáculo conocido, veces visitada, casillas sin explorar en línea recta, distancia a la zona sin explorar más cercana, obstáculos alrededor, si hay que girar y si es media vuelta.
-- **Reflejos programados a mano:** limpiar si hay suciedad, volver a la base por el camino más corto cuando la batería no da para más y recargar.
-- **Memoria entre ejecuciones:** guarda los pesos en `pesos_red.txt` y apunta su evolución en `aprendizaje.csv`. Si borras `pesos_red.txt`, vuelve a aprender desde cero.
+```
+nota = w0·obstáculo + w1·visitada + w2·cercanía_a_lo_sin_explorar + w3·hay_que_girar + sesgo
+```
+
+y va hacia la dirección con mejor nota. Los pesos empiezan a 0 y los aprende sola por refuerzo (**Q-learning**):
+
+- **Recompensas:** +1 casilla nueva, −0.3 casilla repetida, −0.3 girar, −2 chocar.
+- **Reflejos programados a mano:** limpiar si hay suciedad y volver a la base a recargar cuando la batería justo da para volver.
+- Al terminar imprime los pesos aprendidos (por ejemplo, `obstaculo` sale negativo: ha aprendido que chocar es malo).
