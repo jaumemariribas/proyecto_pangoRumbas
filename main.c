@@ -1,152 +1,183 @@
 /**
  * @file main.c
- * @brief Proyecto Roomba - Entrega 1: limpiar en un entorno sin obstáculos
+ * @brief Proyecto Roomba - Entrega 3: robot que aprende solo a moverse
  * @author Hector Llorca Bertomeu
  * @author Adrian Fernandez Perez
  * @author Daniel Nuñez Ferrando
  * @author Jaume Mari Ribas
- * @date 9/12/2026
+ * @date 21/12/2026
+ *
+ * En vez de hacer un barrido fijo, el robot decide en cada paso hacia donde
+ * ir (arriba, abajo, izquierda o derecha). Para eso tiene una "neurona" que
+ * le pone una nota a cada direccion segun lo que ve, y va hacia la que tenga
+ * mejor nota. Al principio no sabe nada y va aprendiendo con premios y
+ * castigos: le premiamos cuando llega a una casilla nueva y le castigamos
+ * cuando choca, repite casilla o gira. Al final de la simulacion se imprime
+ * lo que ha aprendido.
+ *
+ * Lo de limpiar y lo de volver a cargar la bateria no lo aprende, eso lo
+ * hace siempre igual.
  *
  * USO DE IA:
- * Se ha usado un asistente de IA (Claude) como apoyo para entender partes del proyecto
- * y como apoyo para compilar el proyecto en macOS, para revisar el código y para
- * redactar los comentarios. La estrategia y la lógica del robot son del grupo.
+ * Hemos usado un asistente de IA (Claude) para ayudarnos a plantear la idea de
+ * la neurona, a programarla y a revisar el codigo y los comentarios.
  */
 
 #include "simula.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
 
-#define margen_seguridad  40   /* Colchón para no quedarse a 0 */
+#define MAXD     100       /* Lo mas grande que puede ser el mapa */
+#define INF      100000    /* "Muy lejos" */
+#define TASA     0.05f     /* Lo rapido que aprende */
+#define GAMMA    0.9f      /* Cuanto le importa lo que pasara despues */
+#define MARGEN   20        /* Colchon para no quedarse a 0 */
 
+/* Las 4 direcciones: 0 derecha, 1 abajo, 2 izquierda, 3 arriba
+ * (en el simulador la y crece hacia abajo) */
+const int DX[4] = {1, 0, -1, 0};
+const int DY[4] = {0, 1, 0, -1};
+
+/* Lo que el robot se va apuntando del mapa */
 int base_x, base_y;
-int fase = 0;              /* Fase del barrido */
-float giro = -M_PI / 2;    /* Sentido del próximo giro al cambiar de fila */
-int volviendo = 0;         /* 1 mientras va a la base o está recargando */
-int rodeando = 0;
-int pasos_esquiva = 0;     /* Pasos que quedan para rodear un obstáculo */
-int pasos_rodeo = 0;
+char obstaculo[MAXD][MAXD];
+char visitada[MAXD][MAXD];
+int dist_frontera[MAXD][MAXD];  /* Lo lejos que queda la zona sin limpiar */
+int dist_base[MAXD][MAXD];      /* Lo lejos que queda la base */
+int cola[MAXD * MAXD];
 
-/* ======================= BATERÍA ======================= */
+/* La neurona */
+float w[4], sesgo;              /* Lo que va aprendiendo (empieza todo a 0) */
+float epsilon = 0.2f;           /* De vez en cuando prueba algo al azar */
+float entrada_previa[4];        /* Lo que vio la ultima vez que decidio */
+int hay_previa = 0;
+float recompensa = 0;           /* Premios y castigos desde la ultima decision */
 
-/* Lleva un ángulo al rango [-π, π] para girar por el lado más corto */
-float normalizar_angulo(float angulo) {
-    while (angulo > M_PI)  { angulo -= 2 * M_PI; }
-    while (angulo < -M_PI) { angulo += 2 * M_PI; }
-    return angulo;
-}
+int rumbo;                      /* Hacia donde mira ahora */
+int elegida = -1;               /* Hacia donde ha decidido ir (-1 = aun no) */
+int volviendo = 0;              /* 1 mientras va a la base o esta cargando */
 
+/* ======================= MAPA ======================= */
 
-/* Avanza hacia la base en horizontal/vertical; si choca, rodea unos pasos */
-void volver_a_base() {
-    if (pasos_esquiva > 0) {
+int dentro(int x, int y) { return x >= 0 && y >= 0 && x < MAXD && y < MAXD; }
 
-        if (rmb_bumper()) {
-            rmb_turn(M_PI / 2);
-        } else { 
-            rmb_forward(); 
-            pasos_esquiva--; 
+int libre(int x, int y) { return dentro(x, y) && !obstaculo[x][y]; }
+
+/* Calcula lo lejos que esta cada casilla de la base (si hacia_base es 1) o
+ * de la zona sin limpiar mas cercana (si es 0). Solo cuenta caminos por
+ * casillas por las que ya hemos pasado, asi sabemos que no hay obstaculos. */
+void bfs(int dist[MAXD][MAXD], int hacia_base) {
+    int ini = 0, fin = 0;
+    for (int x = 0; x < MAXD; x++) {
+        for (int y = 0; y < MAXD; y++) {
+            int objetivo = hacia_base ? (x == base_x && y == base_y)
+                                      : (!obstaculo[x][y] && !visitada[x][y]);
+            dist[x][y] = objetivo ? 0 : INF;
+            if (objetivo) cola[fin++] = x * MAXD + y;
         }
-        return;
     }
-
-    int dx = base_x - rmb_state().x;
-    int dy = base_y - rmb_state().y;
-
-    float objetivo;
-
-    if (abs(dx) >= abs(dy)) {      /* Más lejos en horizontal */
-        if (dx > 0) {
-            objetivo = 0;          /* Este (derecha) */
-        } else {
-            objetivo = M_PI;       /* Oeste (izquierda) */
+    while (ini < fin) {   /* Se va extendiendo casilla a casilla */
+        int x = cola[ini] / MAXD, y = cola[ini] % MAXD;
+        ini++;
+        for (int d = 0; d < 4; d++) {
+            int nx = x + DX[d], ny = y + DY[d];
+            if (libre(nx, ny) && visitada[nx][ny] && dist[nx][ny] == INF) {
+                dist[nx][ny] = dist[x][y] + 1;
+                cola[fin++] = nx * MAXD + ny;
+            }
         }
-    } else {                       /* Más lejos en vertical */
-        if (dy > 0) {
-            objetivo = M_PI / 2;   /* Sur (abajo: la y crece hacia abajo) */
-        } else {
-            objetivo = -M_PI / 2;  /* Norte (arriba) */
-        }
-    }    
-    
-    
-    float dif = normalizar_angulo(objetivo - rmb_state().heading);
-    if (fabsf(dif) > 0.1f) {
-        rmb_turn(dif);
-        return;
-    }
-
-    rmb_forward();
-    if (rmb_bumper()) {
-        pasos_esquiva = 2;
     }
 }
 
-/* Devuelve 1 si este ciclo lo usa la batería (volver o recargar), 0 si el robot puede limpiar */
-int gestionar_bateria() {
-
-    if (!volviendo) { // Mira si ya toca volver
-        int dist = abs(rmb_state().x - base_x) + abs(rmb_state().y - base_y);
-        if (rmb_state().battery > dist + margen_seguridad) { 
-            return 0;
-        }
-        volviendo = 1;
-        pasos_esquiva = 0;
-    }
-
-    if (rmb_at_base()) {
-
-        if (rmb_state().battery < 1000) { 
-            rmb_load(); 
-            return 1; 
-        }
-
-        volviendo = 0;  /* Cargado: vuelve a limpiar */
+/* Intenta ir hacia d: si no esta mirando hacia ahi primero gira, y si ya
+ * mira avanza. Devuelve 0 si solo ha girado */
+int ir(int d) {
+    if (d != rumbo) {
+        float giro = d * M_PI / 2 - rmb_state().heading;
+        while (giro > M_PI)  giro -= 2 * M_PI;   /* Girar por el lado corto */
+        while (giro < -M_PI) giro += 2 * M_PI;
+        rmb_turn(giro);
+        rumbo = d;
         return 0;
     }
-
-    volver_a_base();
+    int x = rmb_state().x, y = rmb_state().y;
+    rmb_forward();
+    if (rmb_bumper()) {   /* Se apunta donde ha chocado */
+        if (dentro(x + DX[d], y + DY[d])) obstaculo[x + DX[d]][y + DY[d]] = 1;
+    } else {
+        visitada[x + DX[d]][y + DY[d]] = 1;
+    }
     return 1;
 }
 
-void rodear() {
-    if (pasos_rodeo > 0) {
-        if(pasos_rodeo == 7 || pasos_rodeo == 5 || pasos_rodeo == 4 || pasos_rodeo == 2) {
-            rmb_forward();
-            pasos_rodeo--;
-            return;
-        }
+/* ======================= NEURONA ======================= */
 
-        if(pasos_rodeo == 8 || pasos_rodeo == 1) {
-            rmb_turn(-M_PI / 2);
-            pasos_rodeo--;
-            return;
-        }
-
-        if(pasos_rodeo == 6 || pasos_rodeo == 3) {
-            rmb_turn(M_PI / 2);
-            pasos_rodeo--;
-            return;
-        }
-    }
-    rodeando = 0;
-    return;
-
+/* Lo que ve el robot si mira hacia d */
+void entradas(int d, float e[4]) {
+    int nx = rmb_state().x + DX[d], ny = rmb_state().y + DY[d];
+    e[0] = !libre(nx, ny);                            /* Hay un obstaculo */
+    e[1] = libre(nx, ny) && visitada[nx][ny];         /* Ya ha pasado por ahi */
+    e[2] = libre(nx, ny) ? 1.0f / (1 + dist_frontera[nx][ny]) : 0; /* Mas alto cuanto mas cerca de lo sucio */
+    e[3] = (d != rumbo);                              /* Tiene que girar */
 }
 
-int gestionar_rodeo() {
-    
-    if(!rodeando) {
-        if((rmb_state().x>1 && rmb_state().x<47) && rmb_bumper()) {
-            rodeando = 1;
-            pasos_rodeo = 8;
-        } else {
-            return 0;
-        }
+/* La nota que le pone la neurona a una direccion */
+float nota(const float e[4]) {
+    return w[0] * e[0] + w[1] * e[1] + w[2] * e[2] + w[3] * e[3] + sesgo;
+}
+
+/* Elige hacia donde ir. Antes de eso mira si la decision anterior le salio
+ * mejor o peor de lo que esperaba y corrige un poco los pesos */
+int decidir() {
+    float e[4][4];
+    int mejor = 0;
+    for (int d = 0; d < 4; d++) {
+        entradas(d, e[d]);
+        if (nota(e[d]) > nota(e[mejor])) mejor = d;
     }
-    rodear();
+
+    if (hay_previa) {   /* Aqui es donde aprende */
+        float error = recompensa + GAMMA * nota(e[mejor]) - nota(entrada_previa);
+        for (int i = 0; i < 4; i++) w[i] += TASA * error * entrada_previa[i];
+        sesgo += TASA * error;
+    }
+
+    int d = mejor;
+    if ((float)rand() / RAND_MAX < epsilon) d = rand() % 4;  /* A veces al azar, por probar */
+    if (epsilon > 0.01f) epsilon *= 0.995f;                  /* Y cada vez menos */
+
+    for (int i = 0; i < 4; i++) entrada_previa[i] = e[d][i];
+    hay_previa = 1;
+    recompensa = 0;
+    return d;
+}
+
+/* ======================= BATERÍA ======================= */
+
+/* Devuelve 1 si este ciclo lo usa la bateria (volver o recargar), 0 si el robot puede seguir */
+int gestionar_bateria() {
+    int x = rmb_state().x, y = rmb_state().y;
+    if (!volviendo && rmb_battery() > dist_base[x][y] * 1.1f + MARGEN) return 0;  /* Aun le da */
+
+    volviendo = 1;
+    hay_previa = 0;      /* Mientras vuelve no aprende, esto no lo ha decidido el */
+    elegida = -1;
+    if (rmb_at_base()) {
+        if (rmb_battery() < 1000) {
+            rmb_load();
+            return 1;
+        }
+        volviendo = 0;   /* Cargado: vuelve a limpiar */
+        return 0;
+    }
+
+    int mejor = 0;       /* Va a la casilla de al lado que este mas cerca de la base */
+    for (int d = 1; d < 4; d++) {
+        int nx = x + DX[d], ny = y + DY[d], mx = x + DX[mejor], my = y + DY[mejor];
+        if (!libre(mx, my) || (libre(nx, ny) && dist_base[nx][ny] < dist_base[mx][my])) mejor = d;
+    }
+    ir(mejor);
     return 1;
 }
 
@@ -154,80 +185,42 @@ int gestionar_rodeo() {
 
 void init() {
     rmb_awake(&base_x, &base_y);
-    fase = 0;
-    giro = -M_PI / 2;
-    volviendo = 0;
-    rodeando = 0;
-    pasos_rodeo = 0;
-    pasos_esquiva = 0;
+    rumbo = ((int)lroundf(rmb_state().heading / (M_PI / 2)) % 4 + 4) % 4;
+    visitada[base_x][base_y] = 1;
+    obstaculo[base_x - DX[rumbo]][base_y - DY[rumbo]] = 1;  /* Detras de la base hay pared */
 }
 
 void comportamiento() {  /* Exactamente una acción por ciclo */
+    bfs(dist_base, 1);
+    if (gestionar_bateria()) return;
 
-    if (gestionar_bateria()) {
-        return;
-    }   /* Volver a la base o recargar */
-
-    
-
-    if (rmb_ifr() > 0) {               /* Casilla sucia: limpiar */
+    if (rmb_ifr() > 0) {   /* Casilla sucia: limpiar */
         rmb_clean();
         return;
     }
 
-    switch (fase) {
-    case 0:   /* Girar para ponerse paralelo al muro de la base */
-        rmb_turn(-M_PI / 2);
-        fase = 1;
-        break;
-
-    case 1:   /* Ir hasta la esquina */
-        rmb_forward();
-        if (rmb_bumper()) fase = 2;
-        break;
-
-    case 2:   /* Media vuelta para empezar a barrer */
-        rmb_turn(M_PI);
-        fase = 3;
-        break;
-
-    case 3:   /* Avanzar recto hasta la pared */
-        
-        if(!rodeando) {
-            rmb_forward();
-        }
-        
-
-        if (gestionar_rodeo()) {
-            return;
-        } else {
-        if (rmb_bumper()) fase = 4;
-        }
-        break;
-
-    case 4:   /* Girar hacia la siguiente fila */
-        rmb_turn(giro);
-        fase = 5;
-        break;
-
-    case 5:   /* Bajar/subir una casilla */
-        rmb_forward();
-        fase = rmb_bumper() ? 7 : 6;   /* Si no puede, ha terminado */
-        break;
-
-    case 6:   /* Girar hacia el otro lado */
-        rmb_turn(giro);
-        giro = -giro;
-        fase = 3;
-        break;
-
-    default:  /* Terminado: "esperar" sin gastar batería (evita que se cuelgue) */
-        rmb_turn(M_PI);
-        break;
+    if (elegida < 0) {     /* Toca decidir hacia donde ir */
+        bfs(dist_frontera, 0);
+        elegida = decidir();
     }
+
+    int x = rmb_state().x, y = rmb_state().y;
+    int era_nueva = libre(x + DX[elegida], y + DY[elegida]) && !visitada[x + DX[elegida]][y + DY[elegida]];
+    if (!ir(elegida)) {    /* Solo ha girado, avanza en el siguiente ciclo */
+        recompensa -= 0.3f;
+        return;
+    }
+
+    /* Premios y castigos */
+    if (rmb_bumper())   recompensa -= 2;
+    else if (era_nueva) recompensa += 1;
+    else                recompensa -= 0.3f;
+    elegida = -1;
 }
 
 void end() {
+    printf("Pesos aprendidos: obstaculo %.2f, visitada %.2f, cercania %.2f, girar %.2f, sesgo %.2f\n",
+           w[0], w[1], w[2], w[3], sesgo);
     visualize();
 }
 

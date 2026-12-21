@@ -37,3 +37,17 @@ make
 - Adrian Fernandez Perez
 - Daniel Núñez Ferrando
 - Jaume Mari Ribas
+
+## Comportamiento: una neurona que aprende sola
+
+`main.c` ya no hace un barrido fijo (esa versión está en el historial de git, en la rama `main`). En cada paso el robot elige hacia cuál de las 4 direcciones moverse. Para cada dirección, una neurona calcula una nota:
+
+```
+nota = w0·obstáculo + w1·visitada + w2·cercanía_a_lo_sin_explorar + w3·hay_que_girar + sesgo
+```
+
+y va hacia la dirección con mejor nota. Los pesos empiezan a 0 y los aprende sola por refuerzo (**Q-learning**):
+
+- **Recompensas:** +1 casilla nueva, −0.3 casilla repetida, −0.3 girar, −2 chocar.
+- **Reflejos programados a mano:** limpiar si hay suciedad y volver a la base a recargar cuando la batería justo da para volver.
+- Al terminar imprime los pesos aprendidos (por ejemplo, `obstaculo` sale negativo: ha aprendido que chocar es malo).
