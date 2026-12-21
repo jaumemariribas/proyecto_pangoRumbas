@@ -9,7 +9,6 @@ stats.csv
 map.pgm
 .vscode/
 
-# Comportamiento con red neuronal (main_red.c)
-/roomba_red
+# Memoria de la red neuronal
 pesos_red.txt
 aprendizaje.csv
