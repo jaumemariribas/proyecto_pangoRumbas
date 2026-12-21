@@ -37,3 +37,17 @@ make
 - Adrian Fernandez Perez
 - Daniel Núñez Ferrando
 - Jaume Mari Ribas
+
+## Comportamiento experimental: red neuronal que aprende sola (`main_red.c`)
+
+Alternativa a `main.c` (no la sustituye). El robot elige en cada paso hacia cuál de las 4 direcciones moverse con una red neuronal pequeña (8 entradas → 12 neuronas ocultas → 1 salida) que aprende por refuerzo (**Q-learning**) mientras limpia:
+
+- **Recompensas:** +1 casilla nueva, −0.3 casilla repetida, −2 choque, −0.15 giro.
+- **Entradas de la red** (para cada dirección): obstáculo conocido, veces visitada, casillas sin explorar en línea recta, distancia a la zona sin explorar más cercana, obstáculos alrededor, si hay que girar y si es media vuelta.
+- **Reflejos programados a mano:** limpiar si hay suciedad, volver a la base por el camino más corto cuando la batería no da para más y recargar.
+- **Memoria entre ejecuciones:** guarda los pesos en `pesos_red.txt` y apunta su evolución en `aprendizaje.csv`. Si borras `pesos_red.txt`, vuelve a aprender desde cero.
+
+```bash
+gcc main_red.c simula.o -Wall -Wextra -lm -o roomba_red
+./roomba_red maps/random3.pgm
+```

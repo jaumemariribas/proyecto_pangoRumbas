@@ -8,3 +8,8 @@ log.csv
 stats.csv
 map.pgm
 .vscode/
+
+# Comportamiento con red neuronal (main_red.c)
+/roomba_red
+pesos_red.txt
+aprendizaje.csv
