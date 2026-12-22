@@ -24,11 +24,14 @@
 int base_x, base_y;
 int fase = 0;              /* Fase del barrido */
 float giro = -M_PI / 2;    /* Sentido del próximo giro al cambiar de fila */
-int volviendo = 0;         /* 1 mientras va a la base o está recargando */
+int volviendo = 0;       /* 1 mientras va a la base o está recargando */
+int volviendo_limpiar = 0; /* 1 mientras vuelve al punto donde dejó de limpiar */
 int rodeando = 0;
 int pasos_esquiva = 0;     /* Pasos que quedan para rodear un obstáculo */
 int pasos_rodeo = 0;
-
+int lpx = 0;
+int lpy = 0;
+float lp_heading = 0;      /* Orientación que tenía antes de ir a cargar */
 /* ======================= BATERÍA ======================= */
 
 /* Lleva un ángulo al rango [-π, π] para girar por el lado más corto */
@@ -51,7 +54,7 @@ void volver_a_base() {
         }
         return;
     }
-
+       
     int dx = base_x - rmb_state().x;
     int dy = base_y - rmb_state().y;
 
@@ -83,27 +86,78 @@ void volver_a_base() {
         pasos_esquiva = 2;
     }
 }
+void volver_lp() {
 
+if (pasos_esquiva > 0) {
+
+        if (rmb_bumper()) {
+            rmb_turn(M_PI / 2);
+        } else { 
+            rmb_forward(); 
+            pasos_esquiva--; 
+        }
+        return;
+    }
+    int dx = lpx - rmb_state().x;
+    int dy = lpy - rmb_state().y;
+
+    float objetivo;
+
+    if (abs(dx) >= abs(dy)) {      /* Más lejos en horizontal */
+        if (dx > 0) {
+            objetivo = 0;          /* Este (derecha) */
+        } else {
+            objetivo = M_PI;       /* Oeste (izquierda) */
+        }
+    } else {                       /* Más lejos en vertical */
+        if (dy > 0) {
+            objetivo = M_PI / 2;   /* Sur (abajo: la y crece hacia abajo) */
+        } else {
+            objetivo = -M_PI / 2;  /* Norte (arriba) */
+        }
+    }    
+    
+    
+    float dif = normalizar_angulo(objetivo - rmb_state().heading);
+    if (fabsf(dif) > 0.1f) {
+        rmb_turn(dif);
+        return;
+    }
+
+    rmb_forward();
+    if (rmb_bumper()) {
+        pasos_esquiva = 2;
+    }
+
+}
 /* Devuelve 1 si este ciclo lo usa la batería (volver o recargar), 0 si el robot puede limpiar */
 int gestionar_bateria() {
 
     if (!volviendo) { // Mira si ya toca volver
         int dist = abs(rmb_state().x - base_x) + abs(rmb_state().y - base_y);
-        if (rmb_state().battery > dist + margen_seguridad) { 
+        if (rmb_state().battery > dist + margen_seguridad) {
             return 0;
         }
+        if (!volviendo_limpiar) {
+            lpx = rmb_state().x;
+            lpy = rmb_state().y;
+            lp_heading = rmb_state().heading;
+        }
         volviendo = 1;
+        volviendo_limpiar = 0;
         pasos_esquiva = 0;
     }
 
     if (rmb_at_base()) {
 
-        if (rmb_state().battery < 1000) { 
-            rmb_load(); 
-            return 1; 
+        if (rmb_state().battery < 1000) {
+            rmb_load();
+            return 1;
         }
 
-        volviendo = 0;  /* Cargado: vuelve a limpiar */
+        volviendo = 0;          /* Cargado: vuelve al punto donde lo dejó */
+        volviendo_limpiar = 1;
+        pasos_esquiva = 0;
         return 0;
     }
 
@@ -111,6 +165,24 @@ int gestionar_bateria() {
     return 1;
 }
 
+int gestionar_vuelta() {
+    if (!volviendo_limpiar) {
+        return 0;
+    }
+
+    if (rmb_state().x == lpx && rmb_state().y == lpy) {
+        float dif = normalizar_angulo(lp_heading - rmb_state().heading);
+        if (fabsf(dif) > 0.1f) {
+            rmb_turn(dif);
+            return 1;
+        }
+        volviendo_limpiar = 0;  /* En posición y orientado: retoma el barrido */
+        return 0;
+    }
+
+    volver_lp();
+    return 1;
+}
 void rodear() {
     if (pasos_rodeo > 0) {
         if(pasos_rodeo == 7 || pasos_rodeo == 5 || pasos_rodeo == 4 || pasos_rodeo == 2) {
@@ -157,19 +229,23 @@ void init() {
     fase = 0;
     giro = -M_PI / 2;
     volviendo = 0;
+    volviendo_limpiar = 0;
     rodeando = 0;
     pasos_rodeo = 0;
     pasos_esquiva = 0;
+    lpx = 0;
+    lpy = 0;
+    lp_heading = 0;
 }
 
 void comportamiento() {  /* Exactamente una acción por ciclo */
 
-    if (gestionar_bateria()) {
+    if (gestionar_bateria()){
         return;
     }   /* Volver a la base o recargar */
-
-    
-
+    if (gestionar_vuelta()){
+        return;
+    }
     if (rmb_ifr() > 0) {               /* Casilla sucia: limpiar */
         rmb_clean();
         return;
@@ -237,7 +313,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    configure(init, comportamiento, end, 2000);
+    configure(init, comportamiento, end, 10000);
     run();
     return 0;
 }
